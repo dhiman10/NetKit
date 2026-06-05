@@ -17,9 +17,9 @@ import Foundation
 /// ## Standalone
 /// ```swift
 /// let monitor = NetworkMonitor()
-/// print(monitor.isConnected) // true / false
+/// print(await monitor.isConnected) // true / false
 ///
-/// for await status in monitor.statusStream() {
+/// for await status in await monitor.statusStream() {
 ///     print(status) // .connected / .disconnected
 /// }
 /// ```
@@ -29,7 +29,7 @@ import Foundation
 /// let client = APIClient(interceptors: [NetworkMonitor(), auth, guest])
 /// // Throws NetworkError.noConnection immediately if offline
 /// ```
-public final class NetworkMonitor: @unchecked Sendable {
+public actor NetworkMonitor {
 
     // MARK: - Types
 
@@ -42,8 +42,9 @@ public final class NetworkMonitor: @unchecked Sendable {
 
     private let monitor: NWPathMonitor
     private let queue = DispatchQueue(label: "com.netkit.networkmonitor", qos: .utility)
+    private var continuations: [UUID: AsyncStream<Status>.Continuation] = [:]
 
-    public private(set) var status: Status = .disconnected
+    public private(set) var status: Status = .connected
     public var isConnected: Bool { status == .connected }
 
     // MARK: - Init
@@ -51,12 +52,14 @@ public final class NetworkMonitor: @unchecked Sendable {
     /// - Parameter requiredInterfaceType: Restrict monitoring to a specific
     ///   interface (e.g. `.wifi`, `.cellular`). Pass `nil` to monitor all interfaces.
     public init(requiredInterfaceType: NWInterface.InterfaceType? = nil) {
-        self.monitor = requiredInterfaceType.map {
+        monitor = requiredInterfaceType.map {
             NWPathMonitor(requiredInterfaceType: $0)
         } ?? NWPathMonitor()
 
         monitor.pathUpdateHandler = { [weak self] path in
-            self?.status = path.status == .satisfied ? .connected : .disconnected
+            guard let self else { return }
+            let newStatus: Status = path.status == .satisfied ? .connected : .disconnected
+            Task { await self.update(newStatus) }
         }
         monitor.start(queue: queue)
     }
@@ -65,29 +68,28 @@ public final class NetworkMonitor: @unchecked Sendable {
 
     // MARK: - Async Stream
 
-    /// Emits the current `Status` immediately then once on every connectivity change.
-    ///
-    /// Only one active stream is supported at a time — creating a new stream
-    /// supersedes the previous one.
+    /// Emits the current `Status` immediately, then once on every connectivity change.
+    /// Multiple concurrent streams are supported.
     public func statusStream() -> AsyncStream<Status> {
-        AsyncStream { [weak self] continuation in
-            guard let self else { continuation.finish(); return }
-
-            continuation.yield(self.status)
-
-            self.monitor.pathUpdateHandler = { [weak self] path in
-                guard let self else { continuation.finish(); return }
-                let newStatus: Status = path.status == .satisfied ? .connected : .disconnected
-                self.status = newStatus
-                continuation.yield(newStatus)
-            }
-
-            continuation.onTermination = { [weak self] _ in
-                self?.monitor.pathUpdateHandler = { [weak self] path in
-                    self?.status = path.status == .satisfied ? .connected : .disconnected
-                }
-            }
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<Status>.makeStream()
+        continuation.yield(status)
+        continuations[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.unregister(id: id) }
         }
+        return stream
+    }
+
+    // MARK: - Private
+
+    private func update(_ newStatus: Status) {
+        status = newStatus
+        continuations.values.forEach { $0.yield(newStatus) }
+    }
+
+    private func unregister(id: UUID) {
+        continuations.removeValue(forKey: id)
     }
 }
 

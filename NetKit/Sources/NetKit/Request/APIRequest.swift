@@ -10,15 +10,18 @@ import Foundation
 
 public struct APIRequest: Sendable {
     public let endpoint: Endpoint
-    public let baseURL: String
-    
-    public init(endpoint: Endpoint, baseURL: String = APIConfig.baseURL) {
+    public let baseURL: String?
+
+    public init(endpoint: Endpoint, baseURL: String? = nil) {
         self.endpoint = endpoint
         self.baseURL = baseURL
     }
 
-    public func build() throws -> URLRequest {
-        var components = URLComponents(string: self.baseURL)
+    public func build(
+        fallbackBaseURL: String = APIConfig.baseURL,
+        encoder: JSONEncoder = JSONEncoder()
+    ) throws -> URLRequest {
+        var components = URLComponents(string: baseURL ?? fallbackBaseURL)
         components?.path = endpoint.path
         components?.queryItems = endpoint.queryItems
 
@@ -29,14 +32,14 @@ public struct APIRequest: Sendable {
         let timeout = endpoint.timeoutInterval ?? APIConfig.timeoutInterval
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = endpoint.method.rawValue
-        
+
         endpoint.headers?.forEach {
             request.setValue($0.value, forHTTPHeaderField: $0.key)
         }
 
         if let body = endpoint.body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(AnyEncodable(body))
+            request.httpBody = try encoder.encode(AnyEncodable(body))
         }
 
         return request

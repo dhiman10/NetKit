@@ -30,6 +30,7 @@ public actor GuestTokenInterceptor: TokenRefreshInterceptor {
     // MARK: - State
 
     private var guestToken: String?
+    private var ongoingFetch: Task<String, Error>?
     private let fetchToken: @Sendable () async throws -> String
 
     // MARK: - Init
@@ -48,11 +49,7 @@ public actor GuestTokenInterceptor: TokenRefreshInterceptor {
             return request
         }
 
-        if guestToken == nil {
-            guestToken = try await fetchToken()
-        }
-
-        guard let token = guestToken else { return request }
+        let token = try await resolveToken()
         var r = request
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return r
@@ -63,6 +60,7 @@ public actor GuestTokenInterceptor: TokenRefreshInterceptor {
     /// Clears the cached guest token. The next request will fetch a fresh one.
     public func invalidate() {
         guestToken = nil
+        ongoingFetch = nil
     }
 
     // MARK: - TokenRefreshInterceptor
@@ -71,5 +69,25 @@ public actor GuestTokenInterceptor: TokenRefreshInterceptor {
     /// Invalidates the cached token so the next request fetches a fresh one.
     public func refreshToken() async throws {
         invalidate()
+    }
+
+    // MARK: - Private
+
+    /// Returns the cached token, or fetches one. Concurrent callers share the
+    /// same Task so only one network call is ever in flight at a time.
+    private func resolveToken() async throws -> String {
+        if let token = guestToken { return token }
+
+        if let ongoing = ongoingFetch {
+            return try await ongoing.value
+        }
+
+        let task = Task<String, Error> { [fetchToken] in try await fetchToken() }
+        ongoingFetch = task
+        defer { ongoingFetch = nil }
+
+        let token = try await task.value
+        guestToken = token
+        return token
     }
 }
