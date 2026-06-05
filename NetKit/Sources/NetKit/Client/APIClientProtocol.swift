@@ -8,6 +8,6 @@
 
 import Foundation
 
-protocol APIClientProtocol {
-    func send<T: Decodable>(_ request: APIRequest) async throws -> T
+public protocol APIClientProtocol {
+    func send<T: Decodable & Sendable>(_ request: APIRequest) async throws -> T
 }

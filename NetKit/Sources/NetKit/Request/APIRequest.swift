@@ -8,7 +8,7 @@
 
 import Foundation
 
-public struct APIRequest {
+public struct APIRequest: Sendable {
     public let endpoint: Endpoint
     public let baseURL: String
     
@@ -26,21 +26,16 @@ public struct APIRequest {
             throw NetworkError.invalidURL
         }
 
-        var request = URLRequest(url: url, timeoutInterval: APIConfig.timeoutInterval)
+        let timeout = endpoint.timeoutInterval ?? APIConfig.timeoutInterval
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = endpoint.method.rawValue
         
-        // Set Content-Type automatically when a body is present
-        if endpoint.body != nil {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        
-        // Custom headers — can override Content-Type
         endpoint.headers?.forEach {
             request.setValue($0.value, forHTTPHeaderField: $0.key)
         }
-        
-        // Encode body as JSON
+
         if let body = endpoint.body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(AnyEncodable(body))
         }
 

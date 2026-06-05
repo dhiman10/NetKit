@@ -39,6 +39,9 @@ public protocol Endpoint: Sendable {
 
     /// Optional request body. Encoded as JSON automatically.
     var body: (any Encodable)? { get }
+
+    /// Per-request timeout in seconds. Falls back to `APIConfig.timeoutInterval` when `nil`.
+    var timeoutInterval: TimeInterval? { get }
 }
 
 // MARK: - Default Implementations
@@ -47,4 +50,5 @@ public extension Endpoint {
     var queryItems: [URLQueryItem]? { nil }
     var headers: [String: String]? { nil }
     var body: (any Encodable)? { nil }
+    var timeoutInterval: TimeInterval? { nil }
 }

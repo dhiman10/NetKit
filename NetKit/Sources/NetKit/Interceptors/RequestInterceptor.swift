@@ -15,6 +15,20 @@ public protocol RequestInterceptor: Sendable {
     func intercept(_ request: URLRequest) async throws -> URLRequest
 }
 
+// MARK: - TokenRefreshInterceptor
+
+/// A `RequestInterceptor` that can silently refresh credentials after a 401.
+///
+/// Add a conforming interceptor (e.g. `AuthInterceptor`) to `APIClient` to enable
+/// automatic token refresh. `APIClient` calls `refreshToken()` on the first 401 it
+/// encounters, then retries the original request once with updated credentials.
+public protocol TokenRefreshInterceptor: RequestInterceptor {
+    /// Called by `APIClient` when a 401 is received.
+    /// Implementations should refresh and store the new token so that the next
+    /// `intercept(_:)` call attaches it to the request.
+    func refreshToken() async throws
+}
+
 // MARK: - Built-in Interceptors
 
 /// Sets `Accept: application/json` on every request.
@@ -24,23 +38,6 @@ public struct AcceptJSONInterceptor: RequestInterceptor {
     public func intercept(_ request: URLRequest) async throws -> URLRequest {
         var r = request
         r.setValue("application/json", forHTTPHeaderField: "Accept")
-        return r
-    }
-}
-
-/// Attaches a static Bearer token to every request.
-///
-/// For dynamic token refresh use `AuthInterceptor` from `CoreAuth`.
-public struct BearerTokenInterceptor: RequestInterceptor {
-    private let token: String
-
-    public init(token: String) {
-        self.token = token
-    }
-
-    public func intercept(_ request: URLRequest) async throws -> URLRequest {
-        var r = request
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return r
     }
 }
